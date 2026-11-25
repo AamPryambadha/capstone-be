@@ -1,0 +1,10 @@
+# Dependencies
+node_modules/
+
+# Environment variables (rahasia lokal)
+.env
+.env.local
+
+# Build output & logs
+dist/
+*.log
