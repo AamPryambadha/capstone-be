@@ -1,13 +1,24 @@
 import { Router } from 'express';
-import { sendSuccess } from '../utils/response.js';
+import { validate } from '../middlewares/validate.js';
+import {
+  createProductSchema,
+  updateProductSchema,
+  restockProductSchema,
+} from '../validations/product.validation.js';
+import {
+  getProducts,
+  getProductById,
+  createProduct,
+  updateProduct,
+  restockProduct,
+} from '../controllers/product.controller.js';
 
 const router = Router();
 
-// Placeholder sementara sebelum controller & database dihubungkan
-router.get('/', (req, res) => sendSuccess(res, { message: 'List produk (placeholder)', data: [] }));
-router.get('/:id', (req, res) => sendSuccess(res, { message: `Detail produk ${req.params.id}`, data: {} }));
-router.post('/', (req, res) => sendSuccess(res, { statusCode: 201, message: 'Produk ditambahkan', data: req.body }));
-router.put('/:id', (req, res) => sendSuccess(res, { message: `Produk ${req.params.id} diperbarui`, data: req.body }));
-router.patch('/:id/restock', (req, res) => sendSuccess(res, { message: `Stok produk ${req.params.id} ditambah`, data: req.body }));
+router.get('/', getProducts);
+router.get('/:id', getProductById);
+router.post('/', validate(createProductSchema), createProduct);
+router.put('/:id', validate(updateProductSchema), updateProduct);
+router.patch('/:id/restock', validate(restockProductSchema), restockProduct);
 
 export default router;
