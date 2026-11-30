@@ -91,6 +91,52 @@ export const getProductById = async (req, res, next) => {
   }
 };
 
+// GET /api/v1/products/:id/stock-logs
+export const getProductStockLogs = async (req, res, next) => {
+  try {
+    const productId = parsePositiveInt(req.params.id);
+    if (!productId) {
+      return sendError(res, {
+        statusCode: 400,
+        errorCode: 'INVALID_PRODUCT_ID',
+        message: 'ID produk harus berupa bilangan bulat positif.',
+      });
+    }
+
+    const productCheck = await pool.query(
+      'SELECT id, sku, name, stock, min_stock FROM products WHERE id = $1',
+      [productId]
+    );
+
+    if (productCheck.rowCount === 0) {
+      return sendError(res, {
+        statusCode: 404,
+        errorCode: 'PRODUCT_NOT_FOUND',
+        message: `Produk dengan ID ${productId} tidak ditemukan.`,
+      });
+    }
+
+    const logsResult = await pool.query(
+      `SELECT id, change_type, quantity_change, previous_stock, new_stock, notes, created_at
+       FROM inventory_logs
+       WHERE product_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT 50`,
+      [productId]
+    );
+
+    return sendSuccess(res, {
+      message: 'Riwayat mutasi stok produk berhasil diambil.',
+      data: {
+        product: productCheck.rows[0],
+        logs: logsResult.rows,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // POST /api/v1/products
 export const createProduct = async (req, res, next) => {
   try {

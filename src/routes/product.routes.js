@@ -8,6 +8,7 @@ import {
 import {
   getProducts,
   getProductById,
+  getProductStockLogs,
   createProduct,
   updateProduct,
   restockProduct,
@@ -17,6 +18,7 @@ const router = Router();
 
 router.get('/', getProducts);
 router.get('/:id', getProductById);
+router.get('/:id/stock-logs', getProductStockLogs);
 router.post('/', validate(createProductSchema), createProduct);
 router.put('/:id', validate(updateProductSchema), updateProduct);
 router.patch('/:id/restock', validate(restockProductSchema), restockProduct);
