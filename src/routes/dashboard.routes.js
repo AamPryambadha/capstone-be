@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { sendSuccess } from '../utils/response.js';
+import { getDsEmbedConfig } from '../controllers/dashboard.controller.js';
 
 const router = Router();
 
+router.get('/ds-embed', getDsEmbedConfig);
 router.get('/summary', (req, res) =>
   sendSuccess(res, { message: 'Ringkasan dashboard (placeholder)', data: {} })
 );

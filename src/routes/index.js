@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { testDatabaseConnection } from '../config/database.js';
+import { checkAiServiceHealth } from '../services/ai.service.js';
+import { checkDsServiceHealth } from '../services/ds.service.js';
 import productRoutes from './product.routes.js';
 import transactionRoutes from './transaction.routes.js';
 import aiRoutes from './ai.routes.js';
@@ -28,6 +30,26 @@ router.get('/health', async (req, res) => {
       details: [error.message],
     });
   }
+});
+
+// GET /api/v1/health/integrations
+router.get('/health/integrations', async (req, res) => {
+  const [dbStatus, aiStatus, dsStatus] = await Promise.all([
+    testDatabaseConnection()
+      .then((time) => ({ connected: true, server_time: time }))
+      .catch((err) => ({ connected: false, error: err.message })),
+    checkAiServiceHealth(),
+    checkDsServiceHealth(),
+  ]);
+
+  return sendSuccess(res, {
+    message: 'Status konektivitas seluruh layanan (Database, AI, dan DS).',
+    data: {
+      database: dbStatus,
+      ai_service: aiStatus,
+      ds_dashboard: dsStatus,
+    },
+  });
 });
 
 router.use('/products', productRoutes);

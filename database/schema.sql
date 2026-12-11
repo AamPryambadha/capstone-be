@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS inventory_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS ai_extraction_logs (
+  id SERIAL PRIMARY KEY,
+  endpoint VARCHAR(60) NOT NULL,
+  raw_input TEXT NOT NULL,
+  ai_status VARCHAR(30) NOT NULL,
+  fallback_to_manual BOOLEAN NOT NULL DEFAULT FALSE,
+  response_time_ms INTEGER NOT NULL DEFAULT 0,
+  response_payload JSONB,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_transactions_created_at ON transactions(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_transaction_items_tx_id ON transaction_items(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_ai_logs_created_at ON ai_extraction_logs(created_at DESC);

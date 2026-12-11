@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "test:stock": "node scripts/test-stock-accuracy.js"
+    "test:stock": "node scripts/test-stock-accuracy.js",
+    "test:integrations": "node scripts/test-integrations.js"
   },
   "repository": {
     "type": "git",
