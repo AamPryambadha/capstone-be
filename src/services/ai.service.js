@@ -33,10 +33,11 @@ const saveAiLog = async ({
   errorMessage = null,
 }) => {
   try {
-    await pool.query(
+    const result = await pool.query(
       `INSERT INTO ai_extraction_logs
          (endpoint, raw_input, ai_status, fallback_to_manual, response_time_ms, response_payload, error_message)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id`,
       [
         endpoint,
         rawInput,
@@ -47,8 +48,10 @@ const saveAiLog = async ({
         errorMessage,
       ]
     );
+    return result.rows[0]?.id ?? null;
   } catch (logErr) {
     console.warn('[AI LOG WARN] Gagal menyimpan log AI ke database:', logErr.message);
+    return null;
   }
 };
 
@@ -205,7 +208,7 @@ export const parseTransactionWithAi = async ({ raw_text, store_context }) => {
       },
     };
 
-    await saveAiLog({
+    const logId = await saveAiLog({
       endpoint,
       rawInput: raw_text,
       aiStatus: aiPayload.status || 'unknown',
@@ -214,7 +217,13 @@ export const parseTransactionWithAi = async ({ raw_text, store_context }) => {
       responsePayload: finalResult,
     });
 
-    return finalResult;
+    return {
+      ...finalResult,
+      meta: {
+        ...finalResult.meta,
+        log_id: logId,
+      },
+    };
   } catch (error) {
     const elapsed = Date.now() - start;
     await saveAiLog({
@@ -238,7 +247,7 @@ export const askCatalogWithAi = async ({ question }) => {
     const response = await aiClient.post(endpoint, { question });
     const elapsed = Date.now() - start;
 
-    await saveAiLog({
+    const logId = await saveAiLog({
       endpoint,
       rawInput: question,
       aiStatus: response.data.status || 'answered',
@@ -249,7 +258,10 @@ export const askCatalogWithAi = async ({ question }) => {
 
     return {
       ...response.data,
-      meta: { response_time_ms: elapsed },
+      meta: {
+        response_time_ms: elapsed,
+        log_id: logId,
+      },
     };
   } catch (error) {
     const elapsed = Date.now() - start;
@@ -274,7 +286,7 @@ export const analyzeSentimentWithAi = async ({ review_text }) => {
     const response = await aiClient.post(endpoint, { review_text });
     const elapsed = Date.now() - start;
 
-    await saveAiLog({
+    const logId = await saveAiLog({
       endpoint,
       rawInput: review_text,
       aiStatus: response.data.status || 'analyzed',
@@ -285,7 +297,10 @@ export const analyzeSentimentWithAi = async ({ review_text }) => {
 
     return {
       ...response.data,
-      meta: { response_time_ms: elapsed },
+      meta: {
+        response_time_ms: elapsed,
+        log_id: logId,
+      },
     };
   } catch (error) {
     const elapsed = Date.now() - start;

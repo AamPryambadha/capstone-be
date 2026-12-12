@@ -12,6 +12,7 @@ import {
   askCatalog,
   analyzeSentiment,
   getAiLogs,
+  getAiLogById,
 } from '../controllers/ai.controller.js';
 
 const router = Router();
@@ -22,5 +23,6 @@ router.post('/parse-transaction', validate(parseTransactionAiSchema), parseTrans
 router.post('/ask-catalog', validate(askCatalogAiSchema), askCatalog);
 router.post('/analyze-sentiment', validate(analyzeSentimentAiSchema), analyzeSentiment);
 router.get('/logs', getAiLogs);
+router.get('/logs/:id', getAiLogById);
 
 export default router;
