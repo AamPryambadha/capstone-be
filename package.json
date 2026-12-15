@@ -25,6 +25,8 @@
   },
   "homepage": "https://github.com/AamPryambadha/capstone-be#readme",
   "dependencies": {
+    "@neon/config": "^1.14.20",
+    "@neon/env": "^2.1.23",
     "axios": "^1.21.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

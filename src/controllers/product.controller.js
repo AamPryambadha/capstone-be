@@ -6,6 +6,20 @@ const parsePositiveInt = (val) => {
   return Number.isInteger(num) && num > 0 ? num : null;
 };
 
+const PRODUCT_WITH_PREDICTION_SELECT = `
+  SELECT
+    p.id, p.sku, p.name, p.category, p.unit, p.buy_price, p.sell_price, p.stock, p.min_stock,
+    (p.stock <= p.min_stock) AS is_low_stock,
+    rr.predicted_units_7d,
+    rr.recommended_restock_qty_7d,
+    rr.suggested_min_stock,
+    rr.restock_priority,
+    rr.updated_at AS prediction_updated_at,
+    p.created_at, p.updated_at
+  FROM products p
+  LEFT JOIN restock_recommendations rr ON rr.sku = p.sku
+`;
+
 // GET /api/v1/products?search=&category=&low_stock=true
 export const getProducts = async (req, res, next) => {
   try {
@@ -15,27 +29,23 @@ export const getProducts = async (req, res, next) => {
 
     if (search && search.trim()) {
       params.push(`%${search.trim()}%`);
-      conditions.push(`(name ILIKE $${params.length} OR sku ILIKE $${params.length})`);
+      conditions.push(`(p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length})`);
     }
 
     if (category && category.trim()) {
       params.push(category.trim());
-      conditions.push(`LOWER(category) = LOWER($${params.length})`);
+      conditions.push(`LOWER(p.category) = LOWER($${params.length})`);
     }
 
     if (low_stock === 'true') {
-      conditions.push('stock <= min_stock');
+      conditions.push('p.stock <= p.min_stock');
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const query = `
-      SELECT
-        id, sku, name, category, unit, buy_price, sell_price, stock, min_stock,
-        (stock <= min_stock) AS is_low_stock,
-        created_at, updated_at
-      FROM products
+      ${PRODUCT_WITH_PREDICTION_SELECT}
       ${whereClause}
-      ORDER BY name ASC
+      ORDER BY p.name ASC
     `;
 
     const result = await pool.query(query, params);
@@ -65,12 +75,8 @@ export const getProductById = async (req, res, next) => {
     }
 
     const result = await pool.query(
-      `SELECT
-        id, sku, name, category, unit, buy_price, sell_price, stock, min_stock,
-        (stock <= min_stock) AS is_low_stock,
-        created_at, updated_at
-      FROM products
-      WHERE id = $1`,
+      `${PRODUCT_WITH_PREDICTION_SELECT}
+       WHERE p.id = $1`,
       [productId]
     );
 
@@ -146,7 +152,13 @@ export const createProduct = async (req, res, next) => {
       `INSERT INTO products (sku, name, category, unit, buy_price, sell_price, stock, min_stock)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, sku, name, category, unit, buy_price, sell_price, stock, min_stock,
-                 (stock <= min_stock) AS is_low_stock, created_at, updated_at`,
+                 (stock <= min_stock) AS is_low_stock,
+                 NULL::INTEGER AS predicted_units_7d,
+                 NULL::INTEGER AS recommended_restock_qty_7d,
+                 NULL::INTEGER AS suggested_min_stock,
+                 NULL::VARCHAR AS restock_priority,
+                 NULL::TIMESTAMPTZ AS prediction_updated_at,
+                 created_at, updated_at`,
       [sku, name, category, unit, buy_price, sell_price, stock, min_stock]
     );
 
@@ -186,17 +198,15 @@ export const updateProduct = async (req, res, next) => {
     setClauses.push('updated_at = NOW()');
     values.push(productId);
 
-    const query = `
-      UPDATE products
-      SET ${setClauses.join(', ')}
-      WHERE id = $${values.length}
-      RETURNING id, sku, name, category, unit, buy_price, sell_price, stock, min_stock,
-                (stock <= min_stock) AS is_low_stock, created_at, updated_at
-    `;
+    const updateResult = await pool.query(
+      `UPDATE products
+       SET ${setClauses.join(', ')}
+       WHERE id = $${values.length}
+       RETURNING id`,
+      values
+    );
 
-    const result = await pool.query(query, values);
-
-    if (result.rowCount === 0) {
+    if (updateResult.rowCount === 0) {
       return sendError(res, {
         statusCode: 404,
         errorCode: 'PRODUCT_NOT_FOUND',
@@ -204,9 +214,15 @@ export const updateProduct = async (req, res, next) => {
       });
     }
 
+    const enriched = await pool.query(
+      `${PRODUCT_WITH_PREDICTION_SELECT}
+       WHERE p.id = $1`,
+      [productId]
+    );
+
     return sendSuccess(res, {
       message: 'Data produk berhasil diperbarui.',
-      data: result.rows[0],
+      data: enriched.rows[0],
     });
   } catch (error) {
     if (error.code === '23505') {
@@ -254,12 +270,10 @@ export const restockProduct = async (req, res, next) => {
     const previousStock = existing.rows[0].stock;
     const newStock = previousStock + quantity_added;
 
-    const updated = await client.query(
+    await client.query(
       `UPDATE products
        SET stock = $1, updated_at = NOW()
-       WHERE id = $2
-       RETURNING id, sku, name, category, unit, buy_price, sell_price, stock, min_stock,
-                 (stock <= min_stock) AS is_low_stock, updated_at`,
+       WHERE id = $2`,
       [newStock, productId]
     );
 
@@ -269,12 +283,18 @@ export const restockProduct = async (req, res, next) => {
       [productId, quantity_added, previousStock, newStock, notes || null]
     );
 
+    const enriched = await client.query(
+      `${PRODUCT_WITH_PREDICTION_SELECT}
+       WHERE p.id = $1`,
+      [productId]
+    );
+
     await client.query('COMMIT');
 
     return sendSuccess(res, {
-      message: `Stok '${updated.rows[0].name}' berhasil ditambah sebanyak ${quantity_added}.`,
+      message: `Stok '${enriched.rows[0].name}' berhasil ditambah sebanyak ${quantity_added}.`,
       data: {
-        product: updated.rows[0],
+        product: enriched.rows[0],
         restock_summary: {
           previous_stock: previousStock,
           quantity_added,

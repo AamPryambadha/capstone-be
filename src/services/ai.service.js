@@ -3,7 +3,7 @@ import pool from '../config/database.js';
 import { AppError } from '../utils/AppError.js';
 
 const AI_BASE_URL = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
-const AI_TIMEOUT_MS = Number(process.env.AI_SERVICE_TIMEOUT_MS) || 8000;
+const AI_TIMEOUT_MS = Number(process.env.AI_SERVICE_TIMEOUT_MS) || 12000;
 
 const aiClient = axios.create({
   baseURL: AI_BASE_URL,
@@ -20,6 +20,17 @@ const normalizePaymentMethod = (method) => {
   if (val === 'tunai' || val === 'cash') return 'cash';
   if (val === 'qris') return 'qris';
   if (val === 'transfer') return 'transfer';
+  return null;
+};
+
+const extractSkuFromItem = (item) => {
+  if (item?.sku && String(item.sku).trim()) {
+    return String(item.sku).trim().toUpperCase();
+  }
+  const rawPid = item?.product_id;
+  if (typeof rawPid === 'string' && /^P\d+$/i.test(rawPid.trim())) {
+    return rawPid.trim().toUpperCase();
+  }
   return null;
 };
 
@@ -101,6 +112,54 @@ const enrichItemsWithDatabaseStock = async (aiItems = []) => {
         stockSufficient === false
           ? `Stok '${dbProduct.name}' tidak mencukupi (tersedia: ${dbProduct.stock}, diminta: ${quantity}).`
           : item.warning_message,
+    };
+  });
+};
+
+const enrichCatalogMatchesWithDatabase = async (matchedProducts = []) => {
+  if (!Array.isArray(matchedProducts) || matchedProducts.length === 0) return [];
+
+  const skus = [...new Set(matchedProducts.map(extractSkuFromItem).filter(Boolean))];
+  const dbMap = new Map();
+
+  if (skus.length > 0) {
+    const dbResult = await pool.query(
+      `SELECT id, sku, name, category, unit, sell_price, stock, min_stock
+       FROM products
+       WHERE sku = ANY($1::text[])`,
+      [skus]
+    );
+    for (const row of dbResult.rows) {
+      dbMap.set(row.sku.toUpperCase(), row);
+    }
+  }
+
+  return matchedProducts.map((item) => {
+    const sku = extractSkuFromItem(item);
+    const dbProduct = sku ? dbMap.get(sku) : null;
+    const fallbackNumericId =
+      typeof item?.product_id === 'number'
+        ? item.product_id
+        : sku
+          ? parseInt(sku.replace(/\D/g, ''), 10) || null
+          : null;
+
+    const rawScore =
+      item?.retrieval_score !== undefined ? item.retrieval_score : item?.score;
+
+    return {
+      product_id: dbProduct ? dbProduct.id : fallbackNumericId,
+      sku: dbProduct?.sku || sku,
+      canonical_name: dbProduct?.name || item?.canonical_name || item?.name || 'Produk',
+      category: dbProduct?.category || item?.category || 'Umum',
+      brand: item?.brand || '-',
+      product_type: item?.product_type || null,
+      unit: dbProduct?.unit || 'pcs',
+      price: dbProduct ? dbProduct.sell_price : Number(item?.price ?? 0),
+      available_stock: dbProduct ? dbProduct.stock : null,
+      min_stock: dbProduct ? dbProduct.min_stock : null,
+      is_registered_in_db: Boolean(dbProduct),
+      retrieval_score: rawScore !== undefined && rawScore !== null ? Number(rawScore) : null,
     };
   });
 };
@@ -246,20 +305,34 @@ export const askCatalogWithAi = async ({ question }) => {
   try {
     const response = await aiClient.post(endpoint, { question });
     const elapsed = Date.now() - start;
+    const aiPayload = response.data;
+
+    const enrichedMatches = await enrichCatalogMatchesWithDatabase(
+      aiPayload.matched_products
+    );
+
+    const finalResult = {
+      ...aiPayload,
+      matched_products: enrichedMatches,
+      meta: {
+        response_time_ms: elapsed,
+        upstream_service: 'bina-harja-ai-service',
+      },
+    };
 
     const logId = await saveAiLog({
       endpoint,
       rawInput: question,
-      aiStatus: response.data.status || 'answered',
-      fallbackToManual: Boolean(response.data.fallback_to_manual),
+      aiStatus: aiPayload.status || 'answered',
+      fallbackToManual: Boolean(aiPayload.fallback_to_manual),
       responseTimeMs: elapsed,
-      responsePayload: response.data,
+      responsePayload: finalResult,
     });
 
     return {
-      ...response.data,
+      ...finalResult,
       meta: {
-        response_time_ms: elapsed,
+        ...finalResult.meta,
         log_id: logId,
       },
     };
